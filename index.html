@@ -5,30 +5,33 @@
 =====================================================================
   部署前必做：
   1) 建立 Firebase 專案（Spark 免費方案）。
-  2) 啟用：Authentication → 登入方式 → Google。
+  2) 啟用：Authentication → 登入方式 → Email/Password，並建立兩個帳號：
+       meng50424@gmail.com（Lemon）、g9252465x@gmail.com（William）。
   3) 啟用：Firestore Database（正式模式，選一個區域）。
-  4) 啟用：Hosting。
-  5) 在「專案設定 → 你的應用程式（Web）」取得設定，填入頁面下方
+  4) 在「專案設定 → 你的應用程式（Web）」取得設定，填入頁面下方
      Javascript 內的 firebaseConfig。
-  6) 把兩個人的 Google email 填入 ALLOWED_EMAILS（小寫）。
-  7) 到 Firestore → 規則，貼上下方規則並「發布」：
+  5) 帳號與角色的對應寫在 ROLE_BY_EMAIL（小寫）。
+  6) 到 Firestore → 規則，貼上下方規則並「發布」：
 
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     function isPlayer() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email in ['LEMON_EMAIL', 'WILLIAM_EMAIL'];
+        && request.auth.token.email in ['meng50424@gmail.com', 'g9252465x@gmail.com'];
     }
     match /users/{userId} { allow read, write: if isPlayer(); }
   }
 }
 
-  （rules 內兩個 email 要與 ALLOWED_EMAILS 一致）
+  （rules 內的兩個 email 要與 ROLE_BY_EMAIL 一致；Email/密碼帳號預設未驗證，
+    不要加 email_verified 條件）
 
-  8) 把這個檔案命名為 index.html，上傳到 Firebase Hosting
-     （或用 CLI：firebase deploy --only hosting）。
+  7) 把這個檔案命名為 index.html 上傳（GitHub Pages 或 Firebase Hosting）。
+     若用 GitHub Pages，記得把 <你的帳號>.github.io 加進
+     Authentication → Settings → 已授權網域。
+
+  登入後會依帳號自動進入對應角色，不需選擇身份。
 
   資料存放：Firestore 的 users/lemon 與 users/william 兩份文件。
   兩邊畫面用即時監聽同步：任何一方新增/編輯/刪除願望或勾選完成，
@@ -667,12 +670,32 @@ body {
 }
 
 /* ---------- Firebase 版新增 ---------- */
-.google-btn { width: 100%; margin-top: 8px; }
-.auth-note { margin: 18px 0 0; font-size: 12.5px; color: #a8978a; line-height: 1.5; }
-.logout-link {
-  margin-top: 22px; padding: 8px 14px; border: none; background: transparent;
-  color: #a08c7c; font-family: inherit; font-size: 13px; text-decoration: underline; cursor: pointer;
+.google-btn { width: 100%; margin-top: 12px; }
+.auth-note { margin: 14px 0 0; font-size: 12.5px; color: #b4543f; line-height: 1.5; min-height: 1em; }
+.auth-input {
+  width: 100%; margin-top: 12px; padding: 13px 16px;
+  border-radius: 14px; border: 1.5px solid var(--line);
+  background: #fff; font-family: inherit; font-size: 16px; color: var(--ink); outline: none;
 }
+.auth-input:focus { border-color: var(--accent); }
+.logout-corner {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  z-index: 60;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 250, 244, 0.86);
+  color: #6b4a38;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 6px 16px rgba(120, 90, 70, 0.18);
+}
+.logout-corner:active { transform: scale(0.94); }
   </style>
 </head>
 <body>
@@ -681,24 +704,21 @@ body {
   <section id="login-screen" class="screen">
     <div class="login-inner">
       <h1 class="login-title">願望交換所</h1>
-      <p class="login-sub">請選擇你的身份</p>
+      <p class="login-sub">請登入</p>
 
-      <!-- 未登入 -->
+      <!-- 未登入：Email / 密碼 -->
       <div id="auth-gate">
-        <button id="google-signin" class="btn-primary google-btn" type="button">使用 Google 登入</button>
+        <input id="auth-email" class="auth-input" type="email" placeholder="Email" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <input id="auth-password" class="auth-input" type="password" placeholder="密碼" autocomplete="current-password">
+        <button id="email-signin" class="btn-primary google-btn" type="button">登入</button>
         <p id="auth-msg" class="auth-note"></p>
       </div>
 
-      <!-- 已登入但不在白名單 -->
+      <!-- 已登入但帳號沒有對應角色 -->
       <div id="auth-denied" class="hidden">
         <p class="confirm-text">此帳號沒有使用權限</p>
         <button id="denied-logout" class="btn-secondary" type="button">登出</button>
       </div>
-
-      <!-- 身份卡片 -->
-      <div id="user-cards" class="user-cards hidden"></div>
-      <p id="login-hint" class="login-hint hidden">選定後，下次開啟會自動登入</p>
-      <button id="logout-btn" class="logout-link hidden" type="button">登出</button>
     </div>
   </section>
 
@@ -770,6 +790,7 @@ body {
     </div>
   </div>
 
+  <button id="space-logout" class="logout-corner hidden" type="button">登出</button>
   <div id="toast" class="toast hidden"></div>
 
   <!-- Firebase SDK（compat，免 build） -->
@@ -792,8 +813,12 @@ var firebaseConfig = {
   measurementId: "G-V49LVG7MF9"
 };
 
-  // 兩位允許登入的 Google email（請改成本人，全部小寫）
-  var ALLOWED_EMAILS = ["meng50424@gmail.com", "g9252465x@gmail.com"];
+  // 帳號 → 固定角色（全部小寫；登入後直接進入對應角色，不需選擇）
+  var ROLE_BY_EMAIL = {
+    "meng50424@gmail.com": "lemon",
+    "g9252465x@gmail.com": "william"
+  };
+  function roleForEmail(email) { return ROLE_BY_EMAIL[(email || '').toLowerCase()] || null; }
   // ==============================================================
 
   var USER_IDS = ['lemon', 'william'];
@@ -812,14 +837,10 @@ var firebaseConfig = {
       Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   }
 
-  var token = localStorage.getItem('wishToken');
-  if (!token) { token = uuid(); localStorage.setItem('wishToken', token); }
-
-  var auth = null, db = null, provider = null;
+  var auth = null, db = null;
   var currentUser = null;
   var docs = {};
   var unsubs = [];
-  var users = [];
   var meId = null, otherId = null, meName = '', otherName = '';
   var currentWishSize = 'big', pendingDrawSize = 'big';
   var currentScreenId = 'login-screen';
@@ -831,6 +852,8 @@ var firebaseConfig = {
       el(s).classList.toggle('hidden', s !== id);
     });
     currentScreenId = id;
+    var logout = el('space-logout');
+    if (logout) logout.classList.toggle('hidden', id === 'login-screen');
   }
 
   function showModal(id) { el(id).classList.remove('hidden'); }
@@ -848,97 +871,14 @@ var firebaseConfig = {
   // ---------- 登入畫面 ----------
   function updateLoginVisibility() {
     var authed = !!currentUser;
-    var allowed = authed &&
-      ALLOWED_EMAILS.map(lower).indexOf(lower(currentUser.email)) !== -1;
+    var role = authed ? roleForEmail(currentUser.email) : null;
     el('auth-gate').classList.toggle('hidden', authed);
-    el('auth-denied').classList.toggle('hidden', !(authed && !allowed));
-    el('user-cards').classList.toggle('hidden', !(authed && allowed));
-    el('login-hint').classList.toggle('hidden', !(authed && allowed));
-    el('logout-btn').classList.toggle('hidden', !authed);
+    el('auth-denied').classList.toggle('hidden', !(authed && !role));
   }
 
   function showLogin() {
     showScreen('login-screen');
     updateLoginVisibility();
-    renderLogin();
-  }
-
-  function renderLogin() {
-    var wrap = el('user-cards');
-    wrap.innerHTML = '';
-    if (!currentUser) return;
-    if (ALLOWED_EMAILS.map(lower).indexOf(lower(currentUser.email)) === -1) return;
-
-    users.forEach(function (u) {
-      var cardWrap = document.createElement('div');
-      cardWrap.className = 'user-card-wrap';
-
-      var card = document.createElement('button');
-      card.className = 'user-card';
-      card.type = 'button';
-
-      var avatar = document.createElement('span');
-      avatar.className = 'user-avatar';
-      avatar.textContent = (u.name || '?').charAt(0).toUpperCase();
-
-      var meta = document.createElement('span');
-      meta.className = 'user-meta';
-      var name = document.createElement('span');
-      name.className = 'user-name';
-      name.textContent = u.name;
-      var status = document.createElement('span');
-      status.className = 'user-status';
-      meta.appendChild(name);
-      meta.appendChild(status);
-
-      card.appendChild(avatar);
-      card.appendChild(meta);
-
-      if (u.status === 'taken') {
-        card.classList.add('taken');
-        card.disabled = true;
-        status.textContent = '已被其他人選取';
-        cardWrap.appendChild(card);
-
-        var unlock = document.createElement('button');
-        unlock.type = 'button';
-        unlock.className = 'unlock-btn';
-        unlock.textContent = '解除佔用';
-        unlock.addEventListener('click', function () { unlockUser(u); });
-        cardWrap.appendChild(unlock);
-      } else {
-        card.classList.add('free');
-        status.textContent = u.status === 'mine' ? '使用中' : '可選擇';
-        card.addEventListener('click', function () { claimUser(u); });
-        cardWrap.appendChild(card);
-      }
-
-      wrap.appendChild(cardWrap);
-    });
-  }
-
-  function claimUser(u) {
-    if (!db) return;
-    var ref = db.collection('users').doc(u.id);
-    db.runTransaction(function (tx) {
-      return tx.get(ref).then(function (snap) {
-        if (!snap.exists) throw new Error('找不到用戶');
-        var d = snap.data();
-        if (d.ownerToken && d.ownerToken !== token) {
-          var e = new Error('此用戶已被其他人選取');
-          e.code = 'taken';
-          throw e;
-        }
-        tx.update(ref, { ownerToken: token });
-      });
-    }).catch(function (e) { toast(e.message || '選取失敗'); });
-  }
-
-  function unlockUser(u) {
-    if (!db) return;
-    if (!window.confirm('確定要解除「' + u.name + '」的佔用嗎？')) return;
-    db.collection('users').doc(u.id).update({ ownerToken: null })
-      .catch(function (e) { toast(e.message || '解除失敗'); });
   }
 
   function enterHome() {
@@ -955,7 +895,7 @@ var firebaseConfig = {
       return ref.get().then(function (snap) {
         if (!snap.exists) {
           return ref.set({
-            id: id, name: USER_NAMES[id], ownerToken: null, wishes: [], board: []
+            id: id, name: USER_NAMES[id], wishes: [], board: []
           });
         }
       });
@@ -973,38 +913,29 @@ var firebaseConfig = {
       var unsub = db.collection('users').doc(id).onSnapshot(function (snap) {
         docs[id] = snap.exists ? snap.data() : null;
         onDataChanged();
-      }, function (e) { toast('同步失敗：' + (e.message || '')); });
+      }, function (e) {
+        toast('同步失敗：' + (e.message || ''));
+        if (auth) auth.signOut();
+      });
       unsubs.push(unsub);
     });
   }
 
   function onDataChanged() {
-    users = USER_IDS.map(function (id) {
-      var d = docs[id];
-      if (!d) return { id: id, name: USER_NAMES[id], status: 'free' };
-      var status = !d.ownerToken ? 'free' : (d.ownerToken === token ? 'mine' : 'taken');
-      return { id: id, name: d.name || USER_NAMES[id], status: status };
-    });
-
-    var mine = users.find(function (u) { return u.status === 'mine'; });
-    meId = mine ? mine.id : null;
-    otherId = meId ? (USER_IDS[0] === meId ? USER_IDS[1] : USER_IDS[0]) : null;
-    meName = meId && docs[meId] ? (docs[meId].name || USER_NAMES[meId]) : '';
-    otherName = otherId && docs[otherId] ? (docs[otherId].name || USER_NAMES[otherId]) : '';
+    meId = currentUser ? roleForEmail(currentUser.email) : null;
+    otherId = meId ? (meId === 'lemon' ? 'william' : 'lemon') : null;
+    meName = meId ? ((docs[meId] && docs[meId].name) || USER_NAMES[meId]) : '';
+    otherName = otherId ? ((docs[otherId] && docs[otherId].name) || USER_NAMES[otherId]) : '';
 
     if (meId) {
       el('home-title').textContent = meName + '的願望屋';
       el('visit-title').textContent = otherName + '的願望屋';
     }
 
-    if (currentScreenId === 'login-screen') {
-      updateLoginVisibility();
-      renderLogin();
-      if (meId) { enterHome(); return; }
-      return;
-    }
+    if (!meId) { if (currentScreenId !== 'login-screen') showLogin(); return; }
+    if (!docs[meId]) return;
 
-    if (!meId) { showLogin(); return; }
+    if (currentScreenId === 'login-screen') { enterHome(); return; }
 
     if (isOpen('wish-modal')) maybeRenderWishList();
     if (isOpen('board-modal')) maybeRenderBoard();
@@ -1014,25 +945,17 @@ var firebaseConfig = {
     currentUser = user;
     stopListeners();
     docs = {};
-    users = [];
     meId = null;
     otherId = null;
 
     if (!user) { showLogin(); return; }
-    if (ALLOWED_EMAILS.map(lower).indexOf(lower(user.email)) === -1) {
-      showLogin();
-      return;
-    }
-
-    users = USER_IDS.map(function (id) {
-      return { id: id, name: USER_NAMES[id], status: 'free' };
-    });
+    if (!roleForEmail(user.email)) { showLogin(); return; }
 
     ensureUsers()
-      .then(function () { startListeners(); showLogin(); })
+      .then(function () { startListeners(); })
       .catch(function (e) {
         toast('初始化失敗：' + (e.message || ''));
-        showLogin();
+        if (auth) auth.signOut();
       });
   }
 
@@ -1408,14 +1331,35 @@ var firebaseConfig = {
     firebaseConfig.projectId &&
     firebaseConfig.projectId.indexOf('PASTE') === -1;
 
-  el('google-signin').addEventListener('click', function () {
+  function signInEmail() {
     if (!CONFIG_READY || !auth) { toast('請先填入 Firebase 設定'); return; }
-    auth.signInWithRedirect(provider).catch(function (e) {
-      toast(e.message || '登入失敗');
+    var email = (el('auth-email').value || '').trim();
+    var pass = el('auth-password').value || '';
+    if (!email || !pass) { el('auth-msg').textContent = '請輸入 Email 與密碼'; return; }
+    el('auth-msg').textContent = '';
+    auth.signInWithEmailAndPassword(email, pass).catch(function (e) {
+      var msgs = {
+        'auth/invalid-email': 'Email 格式錯誤',
+        'auth/user-not-found': '找不到此帳號',
+        'auth/wrong-password': '密碼錯誤',
+        'auth/invalid-credential': 'Email 或密碼錯誤',
+        'auth/invalid-login-credentials': 'Email 或密碼錯誤',
+        'auth/too-many-requests': '嘗試太多次，請稍後再試',
+        'auth/user-disabled': '此帳號已停用'
+      };
+      el('auth-msg').textContent = msgs[e.code] || (e.message || '登入失敗');
     });
+  }
+
+  el('email-signin').addEventListener('click', signInEmail);
+  el('auth-email').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); el('auth-password').focus(); }
   });
-  el('logout-btn').addEventListener('click', function () { if (auth) auth.signOut(); });
+  el('auth-password').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); signInEmail(); }
+  });
   el('denied-logout').addEventListener('click', function () { if (auth) auth.signOut(); });
+  el('space-logout').addEventListener('click', function () { if (auth) auth.signOut(); });
 
   if (!CONFIG_READY) {
     el('auth-msg').textContent =
@@ -1426,10 +1370,6 @@ var firebaseConfig = {
     firebase.initializeApp(firebaseConfig);
     auth = firebase.auth();
     db = firebase.firestore();
-    provider = new firebase.auth.GoogleAuthProvider();
-    auth.getRedirectResult().catch(function (e) {
-      if (e && e.code) toast(e.message || '登入失敗');
-    });
     auth.onAuthStateChanged(handleAuth);
   }
 })();
